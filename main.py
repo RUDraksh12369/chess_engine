@@ -1,61 +1,42 @@
+"""Human versus engine command line interface."""
+import argparse
 import chess
 import engine
-import sys
-
-def print_board(board):
-    print(board)
-    print()
-
-def get_user_move(board):
-    while True:
-        move_str = input(
-            "Enter your move (e4, Nf3, O-O) or 'q' to quit: "
-        ).strip()
-
-        # Quit anytime
-        if move_str.lower() in ("q", "quit", "exit"):
-            print("Exiting game...")
-            import sys
-            sys.exit(0)
-
-        try:
-            move = board.parse_san(move_str)
-            return move
-        except Exception:
-            print("Invalid or illegal move. Try again.")
-
-def get_engine_move(board):
-    return engine.find_move(board, 3) # Depth can be adjusted
 
 def main():
-    board = chess.Board()
-
-    print("Simple Chess Engine")
-    print("You are White.")
-    print("Type 'q' or 'quit' anytime to exit.")
-    print()
-
-    while not board.is_game_over():
-        print_board(board)
-
-        if board.turn == chess.WHITE:
-            move = get_user_move(board)
-        else:
-            print("Engine is thinking...")
-            move = get_engine_move(board)
-
+    parser=argparse.ArgumentParser(description='Python chess engine')
+    parser.add_argument('--depth',type=int,default=4)
+    parser.add_argument('--time',type=float,default=None,help='engine time limit in seconds')
+    parser.add_argument('--black',action='store_true',help='play Black; engine plays White')
+    parser.add_argument('--no-book',action='store_true')
+    args=parser.parse_args(); board=chess.Board(); human=chess.BLACK if args.black else chess.WHITE
+    print('Chess engine. Enter SAN/UCI, undo, restart, or q.')
+    while True:
+        print(board,'\n')
+        if board.is_game_over(claim_draw=True):
+            print('Game over:',board.result(claim_draw=True))
+            cmd=input('Type restart or q: ').strip().lower()
+            if cmd=='restart':board.reset();continue
+            break
+        if board.turn==human:
+            raw=input('Your move: ').strip()
+            if raw.lower() in ('q','quit','exit'):break
+            if raw.lower()=='undo':
+                if board.move_stack: board.pop()
+                if board.move_stack and board.turn!=human: board.pop()
+                continue
+            if raw.lower()=='restart':board.reset();continue
             try:
-                san = board.san(move)
-            except Exception:
-                san = move.uci()
-
-            print("Engine plays:", san)
-
+                move=board.parse_san(raw)
+            except ValueError:
+                try: move=chess.Move.from_uci(raw)
+                except ValueError: move=None
+                if move not in board.legal_moves: print('Invalid or illegal move.');continue
+        else:
+            move,score,info=engine.find_move(board,args.depth,args.time,not args.no_book,True)
+            if move is None:continue
+            print(f'Engine: {board.san(move)} ({move.uci()})')
+            if info: print(f'depth {info.depth} score {score} nodes {info.nodes} qnodes {info.qnodes} nps {int((info.nodes+info.qnodes)/max(info.search_elapsed,1e-9))} time {info.elapsed:.3f}s startup {info.startup_elapsed:.3f}s')
         board.push(move)
 
-    print_board(board)
-    print("Game Over!")
-    print("Result:", board.result())
-
-if __name__ == "__main__":
-    main()
+if __name__=='__main__':main()

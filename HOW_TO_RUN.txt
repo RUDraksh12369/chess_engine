@@ -1,0 +1,357 @@
+RUDRAKSH PYTHON CHESS ENGINE — FIRST-TIME GUIDE
+================================================
+
+This guide starts from a fresh clone on Windows or Linux. Commands assume the
+terminal is open in the chess_engine project folder unless a step says otherwise.
+
+1. WHAT THIS PROJECT IS
+-----------------------
+This program plays chess. It uses python-chess to keep the board and generate
+legal moves, then searches possible moves and scores positions.
+
+The engine can optionally use a small neural network to score positions. That
+network is a learned scorer used inside the existing chess search; it does not
+choose moves by itself. If a trained checkpoint is present and configured, the
+search uses it. Without a checkpoint, the engine uses its built-in classical
+evaluation and still plays normally. You do not need to train anything to play.
+
+Stockfish is a separate chess program. This project can ask Stockfish to label
+training positions with scores. Stockfish is not used to play games for this
+engine. It is required only for teacher-data generation, and is not bundled.
+Self-play is optional and uses this project's own search for both sides.
+
+2. SOFTWARE REQUIREMENTS
+------------------------
+Required to play and run tests:
+  * Windows 10/11 or a recent Linux distribution.
+  * Python 3.10 or newer (Python 3.13 was used for the checks in this workspace).
+  * Git, to clone the repository.
+  * Packages from requirements.txt: python-chess and pytest.
+
+Optional:
+  * PyTorch, installed with requirements-neural.txt, for neural inference and
+    training. Playing without PyTorch uses classical evaluation.
+  * A Stockfish executable, only to generate teacher-labeled data.
+  * An NVIDIA GPU and compatible NVIDIA driver/CUDA-enabled PyTorch build.
+    CPU works without CUDA. Installing CUDA separately is not always required;
+    follow the PyTorch install selector for your driver and system.
+  * A UCI chess GUI, such as Arena on Windows or Cute Chess on Linux, to use the
+    text UCI interface through a graphical board.
+
+3. CLONE AND INSTALL
+--------------------
+Install Git and Python first if they are not already installed. On Windows,
+open PowerShell. On Linux, open a terminal.
+
+Windows PowerShell:
+  git clone https://github.com/RUDraksh12369/chess_engine.git
+  cd chess_engine
+  py -3 -m venv .venv
+  .\.venv\Scripts\Activate.ps1
+  python -m pip install --upgrade pip
+  python -m pip install -r requirements.txt
+  python -c "import chess; print('python-chess', chess.__version__)"
+
+If PowerShell blocks activation, run this in that PowerShell window and retry:
+  Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+
+Linux:
+  git clone https://github.com/RUDraksh12369/chess_engine.git
+  cd chess_engine
+  python3 -m venv .venv
+  source .venv/bin/activate
+  python -m pip install --upgrade pip
+  python -m pip install -r requirements.txt
+  python -c "import chess; print('python-chess', chess.__version__)"
+
+The final command should print a python-chess version. To add the optional
+neural tools, install PyTorch and the project dependency file:
+  python -m pip install -r requirements-neural.txt
+
+4. CONFIGURE STOCKFISH (OPTIONAL)
+---------------------------------
+You do not need Stockfish to play. To make teacher data, install Stockfish from
+the official Stockfish download page and note the full path to its executable.
+On Windows it is commonly a file named stockfish-windows-x86-64-avx2.exe; on
+Linux it may be named stockfish. The exact name depends on the downloaded build.
+
+Check the executable directly, replacing the example path with yours:
+  & 'C:\Tools\stockfish\stockfish-windows-x86-64-avx2.exe' --help
+
+The generator takes the path as a command-line argument; no source edit or
+environment setting is needed. If it cannot start Stockfish, check that the path
+points to the executable and that the file is allowed to run.
+
+5. PLAY A GAME
+--------------
+From the project folder with the virtual environment active:
+  python main.py
+
+You play White. The board is printed, then the program asks for a move. Enter
+standard chess notation such as e4 or Nf3. You may also enter a move such as
+g1f3. Type undo to take back the most recent turn, restart to reset, or q to quit.
+When the engine moves, it prints its move and search information.
+
+Choose search depth (larger values generally take longer):
+  python main.py --depth 5
+
+Set a maximum engine search time in seconds:
+  python main.py --depth 12 --time 3
+
+The engine plays White by default. To play Black:
+  python main.py --black --depth 4 --time 2
+
+Disable the bundled gm2001.bin opening book:
+  python main.py --no-book
+
+The opening book is enabled by default in the human CLI. The engine resolves
+gm2001.bin beside engine.py, so starting from another working directory does
+not break book lookup. A missing book falls back to search.
+
+Select neural or classical evaluation:
+  * Classical evaluation: unset CHESS_NN_CHECKPOINT, or point it to a file that
+    does not exist. No PyTorch install is then needed.
+  * Neural evaluation: set CHESS_NN_CHECKPOINT to a trained checkpoint path.
+    Set CHESS_DEVICE to cpu or cuda. CUDA automatically falls back to CPU when
+    unavailable in the engine. Example PowerShell commands are in section 9.
+
+6. USE THE UCI INTERFACE
+------------------------
+UCI is a text protocol used by chess GUI programs. Start it from the project
+folder:
+  python uci.py
+
+It prints no prompt. A GUI should launch this command as its engine process.
+In the GUI's engine setup, choose a UCI engine and set the executable to the
+Python interpreter in the active environment, then set the command arguments
+to the full path of uci.py. Example Windows executable:
+  C:\path\to\chess_engine\.venv\Scripts\python.exe
+Example arguments:
+  C:\path\to\chess_engine\uci.py
+
+The interface supports uci, isready, ucinewgame, position startpos, position
+startpos moves ..., position fen ..., go depth, go movetime, clock-based go,
+stop, quit, and setoption name OwnBook. In the GUI, use its normal new-game,
+board, clock, and engine-settings controls. Search depth is sent by the GUI as
+a UCI go command. OwnBook can be switched in the GUI's engine options.
+
+7. GENERATE STOCKFISH TEACHER DATA (OPTIONAL)
+--------------------------------------------
+After installing the neural dependencies and Stockfish, create a small dataset.
+Replace the executable path below with the one on your computer:
+  python generate_dataset.py --stockfish "C:\Tools\stockfish\stockfish-windows-x86-64-avx2.exe" --positions 100 --depth 6 --output data/teacher.jsonl
+
+This asks Stockfish to score random legal positions and writes one JSON object
+per line to data/teacher.jsonl. Each record contains a FEN board description and
+a centipawn score from the side-to-move perspective. Increase positions/depth
+for more data; generation will take longer. The file is created automatically.
+On Linux, pass the Linux executable path, for example --stockfish /usr/games/stockfish.
+
+8. TRAIN THE NEURAL EVALUATOR
+----------------------------
+Train a small CPU model from the generated data:
+  python train.py --data data/teacher.jsonl --output models/hybrid.pt --epochs 5 --batch-size 32 --device cpu
+
+The program prints row counts, score ranges, and training, validation, and test
+loss at the end of each epoch. It groups records by game_id when available so
+one self-play game cannot be split across train and validation. If a requested
+output file already exists, the trainer creates the next .vNNN filename and
+preserves the existing checkpoint. Validation loss is prediction error, not
+playing strength. A one-game dataset is used for training without an internal
+validation split; pass a separate --test-data file for a held-out test.
+
+Use a CUDA device when PyTorch reports it is available:
+  python train.py --data data/teacher.jsonl --output models/hybrid.pt --epochs 5 --batch-size 32 --device cuda
+
+Resume from an existing checkpoint, setting --epochs to the desired total epoch
+number (greater than the saved epoch). The new run is written to a versioned
+output path instead of replacing the resume checkpoint:
+  python train.py --data data/teacher.jsonl --output models/hybrid.pt --epochs 10 --batch-size 32 --device cpu --resume models/hybrid.pt
+
+Mix persistent teacher and self-play files. Self-play examples receive a lower
+sampling weight by default so a large self-play file does not swamp teacher
+positions:
+  python train.py --data data/teacher.jsonl data/selfplay.jsonl --selfplay-weight 0.1 --output models/mixed.pt --epochs 5 --device cpu
+
+For a separate held-out test file:
+  python train.py --data data/teacher-train.jsonl --test-data data/teacher-test.jsonl --output models/teacher.pt --epochs 5 --device cpu
+
+The standard checkpoint location is models/hybrid.pt. To tell the engine to use
+it, run these in the same PowerShell window:
+  $env:CHESS_NN_CHECKPOINT = (Resolve-Path .\models\hybrid.pt).Path
+  $env:CHESS_DEVICE = 'cpu'
+  python main.py --depth 3
+
+For CUDA inference, use $env:CHESS_DEVICE = 'cuda' instead. Linux equivalent:
+  export CHESS_NN_CHECKPOINT="$PWD/models/hybrid.pt"
+  export CHESS_DEVICE=cpu
+  python main.py --depth 3
+
+The model is loaded lazily the first time the evaluator runs. Missing, corrupt,
+incompatible, or unsupported checkpoints fall back to classical evaluation;
+failure is cached for that checkpoint/device request to avoid retrying at every
+search leaf. The first timed search warms the model before starting its search
+clock, so its total wall time can include one-time model startup; UCI isready
+also warms the configured model before replying. After replacing a checkpoint
+while the process is running, restart the engine to load it. To print a warning
+about fallback, set CHESS_NN_WARN=1.
+
+9. OPTIONAL SELF-PLAY AND FINE-TUNING
+------------------------------------
+Generate a tiny self-play file (both sides use this engine's search):
+  python selfplay.py --games 2 --depth 1 --max-plies 40 --output data/selfplay.jsonl
+
+The output stores positions with game-result labels and game IDs. Existing
+output files are preserved and the next .vNNN path is used. Games stopped by
+--max-plies are skipped by default, avoiding a false draw label. To deliberately
+label unfinished games as draws, select that policy explicitly:
+  python selfplay.py --games 2 --depth 1 --max-plies 40 --unfinished-policy draw --output data/selfplay.jsonl
+
+Self-play does not need Stockfish. Keep old files and pass multiple files to
+train.py to use them as replay data; the trainer does not delete old files.
+
+Fine-tune/train on that data with the same trainer:
+  python train.py --data data/selfplay.jsonl --output models/selfplay.pt --epochs 1 --batch-size 8 --device cpu
+
+Resume later by passing --resume with a checkpoint and a larger total --epochs
+value. Fine-tuning currently trains on the supplied JSONL file only; it does
+not automatically mix old and new replay data. Keep copies of data and model
+files you want to preserve.
+
+10. CPU AND GPU
+---------------
+Check PyTorch and CUDA detection:
+  python -c "import torch; print(torch.__version__); print('CUDA available:', torch.cuda.is_available())"
+
+CPU is the default and supported everywhere. Select CPU for training with
+--device cpu and inference with CHESS_DEVICE=cpu. Select CUDA with --device cuda
+or CHESS_DEVICE=cuda. This project does not assume GPU inference is faster;
+small models can run faster on CPU. If a CUDA training run runs out of memory,
+retry with a smaller --batch-size such as 8 or 4. On NVIDIA systems, nvidia-smi
+can show GPU use if that utility is installed with the driver.
+
+11. BENCHMARK AND MATCH
+-----------------------
+Run the isolated time benchmark. It clears transposition entries before each
+trial and reports main nodes, qnodes, total NPS, completed depth, elapsed time,
+move, score, TT entries, and a shallow TT memory estimate:
+  python -m benchmarks.bench --evaluation classical --time 1 3 5 10
+
+Run one position only:
+  python -m benchmarks.bench --position start --evaluation classical --time 1 3 5 10
+
+Run the same benchmark with a trained neural checkpoint:
+  python -m benchmarks.bench --position start --evaluation neural --checkpoint models/hybrid.pt --device cpu --time 1 3
+
+If Stockfish is installed, run a small external-opponent match (both programs
+get the same fixed time per move; engine colors alternate):
+  python match.py --opponent "C:\Tools\stockfish\stockfish-windows-x86-64-avx2.exe" --games 10 --depth 4 --time 1 --output matches/stockfish.jsonl
+
+The match command writes one JSONL record per game and prints W/D/L, color
+results, average game length, termination, nodes, and search time. It never uses
+Stockfish to select moves for this engine. Existing output files are preserved.
+
+12. TESTING
+-----------
+Run all tests:
+  pytest -q
+
+Run one test module:
+  pytest -q tests/test_engine.py
+  pytest -q tests/test_neural.py
+
+Run only move-generation/perft checks:
+  pytest -q tests/test_engine.py -k perft
+
+Run only search checks:
+  pytest -q tests/test_engine.py -k "search or mate or time_limit"
+
+Neural inference/checkpoint tests:
+  pytest -q tests/test_neural.py
+
+The suite should end with a passed-test summary (the precise count can change
+as tests are added). Current tests cover start-position and Kiwipete
+perft, search/TT/bounds/mate conversion, repetition/rule-50 checks, evaluation
+components, neural checkpoint failure and CPU/CUDA, UCI lifecycle, and a small
+CPU training/resume/self-play artifact smoke test. CUDA tests need a
+CUDA-enabled PyTorch installation and working NVIDIA driver.
+
+13. TROUBLESHOOTING
+-------------------
+“python” or “py” is not recognized:
+  Install Python from python.org, enable the option to add Python to PATH, then
+  reopen PowerShell. On Windows, try py -3 instead of python.
+
+“No module named chess” or another missing package:
+  Activate .venv and run python -m pip install -r requirements.txt. For neural
+  scripts also run python -m pip install -r requirements-neural.txt.
+
+Import errors / wrong project folder:
+  Run cd chess_engine (or cd to your clone's actual folder). Run commands from
+  that folder and verify with Get-Location (PowerShell) or pwd (Linux).
+
+Stockfish executable not found:
+  Confirm the file exists, then pass its complete quoted path to --stockfish.
+  Stockfish is optional unless generate_dataset.py is being run.
+
+CUDA unavailable:
+  Use --device cpu and CHESS_DEVICE=cpu. To use CUDA, check the NVIDIA driver
+  and install a PyTorch build compatible with that driver. CPU remains supported.
+
+CUDA out of memory:
+  Lower --batch-size. Close other GPU-heavy programs or use CPU.
+
+Missing neural checkpoint:
+  This is okay for playing; classical evaluation is used. To enable neural
+  evaluation, train or obtain a checkpoint and set CHESS_NN_CHECKPOINT to it.
+
+Invalid checkpoint:
+  Check that it was saved by this project's train.py and that the file is not
+  incomplete. Training writes checkpoints at epoch boundaries. Delete nothing
+  automatically; choose a new output path and train again if needed.
+
+Permission denied activating venv:
+  Use the process-scoped PowerShell execution policy command in section 3, or
+  invoke .venv\Scripts\python.exe directly without activation.
+
+UCI GUI cannot connect:
+  Set the GUI engine command to the active environment's Python executable and
+  uci.py as its argument. Do not launch main.py for a UCI connection. Check that
+  the GUI is configured for UCI and that its command paths are quoted correctly.
+
+Training interrupted:
+  Checkpoint files are saved after each epoch. Resume with --resume pointing to
+  that file and set --epochs above its saved epoch. If interrupted during an
+  epoch, rerun from the most recent completed checkpoint.
+
+14. PROJECT FILES
+-----------------
+  engine.py             Public move selection and opening-book integration.
+  search.py             Negamax search, move ordering, quiescence and SEE.
+  eval.py               Classical evaluation and optional neural selection.
+  neural.py             Board feature encoding and neural checkpoint inference.
+  main.py               Human-versus-engine terminal game.
+  uci.py                UCI protocol entry point for chess GUIs.
+  generate_dataset.py   Stockfish teacher position generation.
+  train.py              CPU/CUDA neural training and checkpoint saving.
+  selfplay.py           Optional engine-vs-itself position generation.
+  match.py              External UCI opponent match runner.
+  data_utils.py         Non-overwriting versioned artifact paths.
+  gm2001.bin            Optional bundled Polyglot opening book.
+  tests/                Automated correctness and neural tests.
+  benchmarks/           Repeatable fixed-depth search benchmark.
+  models/               Created by training; stores model checkpoints.
+  data/                 Created by data-generation commands.
+
+15. FIRST-GAME CHECKLIST
+------------------------
+  [ ] Install Python and Git.
+  [ ] Clone the repository and cd into chess_engine.
+  [ ] Create and activate .venv.
+  [ ] Install requirements.txt.
+  [ ] Run pytest -q and confirm the tests pass.
+  [ ] Start python main.py --depth 4 --time 2.
+  [ ] Enter e4 when asked for your first move.
+
+Training and Stockfish are optional. A new user can play immediately with the
+classical evaluator and bundled opening book.
